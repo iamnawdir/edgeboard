@@ -29,7 +29,7 @@ Your address will be `https://<your GitHub name>.github.io/edgeboard/`.
 
 **Get SportyBet code** on the slip gives you a booking code. Open it on SportyBet, where you are logged in, type your stake and confirm. Edgeboard never sees your login and never places a bet.
 
-Codes for each single pick are made by the scheduled update. Codes for your own combinations need the small relay in `relay/worker.js`, because SportyBet does not accept requests from other websites' pages:
+A code for the best option in each game is made by the scheduled update. All other codes for your own combinations need the small relay in `relay/worker.js`, because SportyBet does not accept requests from other websites' pages:
 
 1. Create a free Cloudflare account, then a Worker named `edgeboard-relay`.
 2. Replace its code with `relay/worker.js` and deploy.
@@ -44,6 +44,7 @@ The relay only answers the addresses in its `ALLOW` list.
 3. Football uses a Dixon-Coles score grid split by half. Basketball simulates each quarter. Every option is read from the same grid or simulation, so options from one game combine correctly.
 4. Halves, quarters, corners, cards and player options are 25% our estimate and 75% SportyBet's own probability, because our estimates alone lost money in testing.
 5. **Value** means SportyBet pays at least 2% above a fair price backed by DraftKings. **Lean** means well tested but with no proven edge.
+6. Each game SportyBet has priced shows up to three options (`PER_GAME` in `edge/run.py`), best first. They come from different markets, and pairs that are nearly the same bet or can hardly both win are left out.
 6. Picks are frozen when first shown and settled from final scores. Each run refits the ratings and models with the newest results.
 
 Change the odds window, the value threshold and the weight at the top of `edge/run.py` (`LO`, `HI`, `MIN_EDGE`, `MODEL_W`).

@@ -51,8 +51,8 @@ def test_simulator_is_as_wide_as_real_results():
 
 
 def test_value_needs_an_outside_price():
-    l = lambda **k: dict(dict(id="x", group="Totals", market="Over/Under (incl. OT)", pick="Over 1.5", p=.6, fair=1.67, odds=1.8, ev=.08, rel=.003, recent=[[5, 10], [5, 10]], win=0), **k)
-    g = lambda kind, legs: dict(id="g", sport="basketball", comp="NBA", t="2030-01-01T00:00Z", home="A", away="B", kind=kind, ref=dict(src="x"), legs=legs); tier = lambda *a: [p["tier"] for p in run.choose([g(*a)])]
+    l = lambda **k: dict(dict(id="x", group="Totals", market="Over/Under (incl. OT)", pick="Over 1.5", p=.6, fair=1.67, odds=1.8, ev=.08, rel=.003, recent=[[5, 10], [5, 10]], win=[[[dict(h1=1), ">", 27.5]]]), **k)
+    g = lambda kind, legs: dict(id="g", sport="basketball", comp="NBA", t="2030-01-01T00:00Z", home="A", away="B", kind=kind, ref=dict(src="x", margin=3., total=225.), legs=legs); tier = lambda *a: [p["tier"] for p in run.choose([g(*a)])]
     assert tier("market", [l()]) == ["value"] and "value" not in tier("sporty", [l()]) + tier("market", [l(group="Halves")]) + tier("market", [l(ind="pl", stat="PTS")]) + tier("market", [l(ev=.3)])
     assert run.blend(.8, .5, "Halves", "market") == pytest.approx(.575) and run.blend(.8, .5, "Totals", "market") == .8
 
@@ -85,3 +85,15 @@ def test_relay_only_serves_this_site_and_passes_selections_through():
     const r=[(await go('https://evil.example',{selections:[s]})).status,(await go(A,{selections:[]})).status,(await go(A,{selections:[{...s,eventId:'x'}]})).status,sent,(await go(A,null,'OPTIONS')).status];const g=await go(A,{selections:[s]});console.log(JSON.stringify([...r,g.status,await g.json(),body]))})"""
     r = json.loads(subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout)
     assert r[:6] == [403, 400, 400, 0, 204, 200] and r[6]["code"] == "ABC123" and r[7]["selections"][0]["specifier"] == "total=2.5"
+
+
+def test_each_game_offers_three_real_choices():
+    H, A = {f"h{i}": 1 for i in range(1, 5)}, {f"a{i}": 1 for i in range(1, 5)}; diff = {**H, **{k: -1 for k in A}}
+    leg = lambda i, group, win, ev, **k: {**dict(id=i, group=group, market=group, pick="Over 1.5", p=.55, fair=1.82, odds=1.75, ev=ev, rel=.003, recent=[[5, 10], [5, 10]]), **({"win": win} if win else {}), **k}
+    legs = [leg("home", "Result", [[[diff, ">", 0]]], -.01), leg("home again", "Handicap", [[[diff, ">", -.5]]], -.015), leg("away", "Main", [[[diff, "<", 0]]], -.02), leg("over", "Totals", [[[{**H, **A}, ">", 225]]], -.03),
+            leg("under", "Totals", [[[{**H, **A}, "<", 225]]], -.03), leg("prop", "Players", None, -.04, ind="pl", stat="PTS"), leg("no price", "Halves", [[[dict(h1=1), ">", 28]]], 0, odds=None)]
+    was, sporty.EV = sporty.EV, {"x": 1}
+    try: p = run.choose([dict(id="g", sport="basketball", comp="NBA", t="2030-01-01T00:00Z", home="A", away="B", kind="market", ref=dict(src="x", margin=0., total=225.), legs=legs)])
+    finally: sporty.EV = was
+    ids = [x["id"] for x in p]; assert len(ids) == 3 and [x["n"] for x in p] == [1, 2, 3] and "prop" in ids and "no price" not in ids
+    assert len({"home", "home again", "away"} & set(ids)) == 1 and len({"over", "under"} & set(ids)) == 1

@@ -14,6 +14,8 @@ warnings.filterwarnings("ignore")
 UTC = dt.timezone.utc
 LO, HI = 1.5, 2.6           # the odds window you asked for
 MAX_EDGE = .12              # beyond this the likelier story is a wrong line or a mismatched game
+PER_GAME = 3               # options shown for each game
+USE, BAND, HERE = .2, .04, .015      # how hard to push for variety: markets, odds, odds within a game
 MIN_EDGE = .02              # a price must beat fair by this much to be called value
 OUT = "site/data"
 jload = lambda p, d=None: json.load(open(p)) if os.path.exists(p) else d
@@ -333,26 +335,48 @@ def finish(g):
     g.pop("_ids", None); g["legs"].sort(key=lambda l: -l["p"]); return g
 
 
-def choose(games):
-    """Value: SportyBet's price beats a fair price taken from a different bookmaker, on a market worked out from that
-    bookmaker's line. Lean: the best-priced option from the well-tested markets, no proven edge. One lean per game plus one
-    player prop, spread over markets and odds. The count follows the slate; nothing is forced."""
+def world(g, n=3000):
+    """Rough scorelines for one game, only used to see how two options move together."""
+    r = g["ref"]
+    if g["sport"] == "football": return F.half_grid(r["lh"], r["la"], rho=r["rho"], share=r["share"])
+    z = np.random.default_rng(7).normal(0, 6.2, (8, n)); q = [(r["total"] + s * r["margin"]) / 8 for s in (1, -1)]
+    v = {f"{t}{i + 1}": np.maximum(0, np.round(q[k] + z[4 * k + i])) for k, t in enumerate("ha") for i in range(4)}; v["ho"] = v["ao"] = np.zeros(n)
+    return v, np.full(n, 1 / n)
+
+
+def distinct(a, b, W):
+    """True when two options are a real choice: not nearly the same bet, and not a pair that can hardly both win."""
+    if a["group"] == b["group"] or a["market"] == b["market"] or (a.get("ind") and a.get("ind") == b.get("ind")): return False
+    if not (a.get("win") and b.get("win")): return True
+    v, w = W; w = w * ~np.any([holds(l["push"], v) for l in (a, b) if l.get("push")] or [np.zeros(len(w), bool)], axis=0); w = w / w.sum()     # refunds aside
+    x, y = holds(a["win"], v), holds(b["win"], v); pa, pb, j = (float((m * w).sum()) for m in (x, y, x & y))
+    return .6 * pa * pb <= j <= .85 * min(pa, pb)
+
+
+def choose(games, prev=()):
+    """Up to PER_GAME options for every game SportyBet has priced.
+    Value: SportyBet's price beats a fair price taken from a different bookmaker, on a market worked out from that
+    bookmaker's line. Lean: the best-priced options from the well-tested markets, no proven edge. Options in one game are
+    from different markets and, where the prices allow, different odds. A game with fewer good choices shows fewer.
+    `prev`: ids already shown, kept unless something is clearly better, so the board does not reshuffle every update."""
     out, used, band = [], Counter(), Counter(); b_ = lambda o: 0 if o < 1.8 else 1 if o < 2.15 else 2
     rr = lambda l: np.mean([a / b for a, b in (x for x in l["recent"] if x and x[1])] or [.5])
     for g in games:
         if sporty.EV and not any(l.get("odds") for l in g["legs"]): continue      # SportyBet has not priced it yet
-        o = lambda l: l.get("odds") or l["fair"]; inw = [l for l in g["legs"] if LO <= o(l) <= HI]; seen = set()
+        o = lambda l: l.get("odds") or l["fair"]; inw = [l for l in g["legs"] if LO <= o(l) <= HI and (l.get("odds") or not sporty.EV)]; got, W = [], world(g)
         val = [l for l in inw if g["kind"] == "market" and l["group"] in REF_SCOPE and not l.get("ind") and (l.get("rel") or 1) <= .015 and MIN_EDGE <= (l.get("ev") or 0) <= MAX_EDGE]
         for l in sorted(val, key=lambda l: -l["ev"] / (l["odds"] - 1)):
-            if l["group"] not in seen and len(seen) < 2: seen.add(l["group"]); out.append(mk(g, l, "value"))
-        pools = [] if val else [[l for l in inw if (l.get("rel") or 1) <= .012 and l.get("ind") != "pl"]]
-        pools.append([l for l in inw if l.get("ind") == "pl"])
-        for c in pools:
-            c = [l for l in c if abs(l.get("ev") or 0) <= MAX_EDGE]     # a bigger gap means our number is off, not theirs
-            if not c: continue
-            key = lambda l: l.get("stat") or l["market"]
-            s = lambda l: (l["ev"] if l.get("ev") is not None else 0) + .10 * l["p"] + .05 * rr(l) - (l.get("rel") or .02) - .02 * used[key(l)] - .06 * band[b_(o(l))] / max(1, sum(band.values()))
-            l = max(c, key=s); used[key(l)] += 1; band[b_(o(l))] += 1; out.append(mk(g, l, "lean"))
+            if len(got) < 2 and all(distinct(l, x, W) for x, _ in got): got.append((l, "value"))
+        ok_ = [l for l in inw if abs(l.get("ev") or 0) <= MAX_EDGE]     # a bigger gap means our number is off, not theirs
+        main = [l for l in ok_ if (l.get("rel") or 1) <= .012 and l.get("ind") != "pl"]; prop = [l for l in ok_ if l.get("ind") == "pl"]
+        key = lambda l: l.get("stat") or l["market"]
+        for c in ([] if got else [main]) + [prop] + [main] * PER_GAME:
+            if len(got) >= PER_GAME: break
+            here = {b_(o(x)) for x, _ in got}
+            s = lambda l: (l["ev"] if l.get("ev") is not None else 0) + .10 * l["p"] + .05 * rr(l) - (l.get("rel") or .02) - USE * used[key(l)] / max(25, sum(used.values())) - BAND * band[b_(o(l))] / max(1, sum(band.values())) - HERE * (b_(o(l)) in here) + .01 * (l["id"] in prev)
+            l = next((l for l in sorted(c, key=s, reverse=True) if all(distinct(l, x, W) for x, _ in got)), None)
+            if l: used[key(l)] += 1; band[b_(o(l))] += 1; got.append((l, "lean"))
+        out += [dict(mk(g, l, tier), n=i + 1) for i, (l, tier) in enumerate(got)]
     return out
 
 
@@ -377,7 +401,7 @@ def archive(picks, results, boxes, hist=None):
         if p["id"] in by: by[p["id"]].update(last_p=p["p"], last_odds=p["odds"], **{k: p[k] for k in ("sb", "ev_id") if k in p})
         else: by[p["id"]] = dict(p, made=now.strftime("%Y-%m-%dT%H:%MZ"))
     if not getattr(archive, "offline", False):
-        want = [by[p["id"]] for p in sorted(picks, key=lambda p: (p["tier"] != "value", p["t"])) if p["id"] in by and by[p["id"]].get("sb") and not by[p["id"]].get("code")]
+        want = [by[p["id"]] for p in sorted(picks, key=lambda p: (p["tier"] != "value", p["t"])) if p["n"] == 1 and p["id"] in by and by[p["id"]].get("sb") and not by[p["id"]].get("code")]
         if want: sporty.codes(want)
     for p in picks:
         if by.get(p["id"], {}).get("code"): p["code"] = by[p["id"]]["code"]
@@ -419,7 +443,7 @@ def main():
         n0 = len(hist); n = feeds.football_data(now.year - (now.month < 7))
         if n is not None and len(n): hist = pd.concat([hist, n[[c for c in hist.columns if c in n]]]).drop_duplicates(["Division", "HomeTeam", "AwayTeam", "date"], keep="last")
         if len(hist) > n0: hist.to_parquet("data/hist_football.parquet", index=False)
-    archive.offline = a.offline; games = sorted((g for g in football(d0, d1, a.offline, hist) + basketball(d0, d1, a.offline) if pd.Timestamp(g["t"]) > pd.Timestamp(now)), key=lambda g: g["t"]); picks = choose(games); rec = archive(picks, *results(a.offline, now), fstats.prep(hist))
+    archive.offline = a.offline; games = sorted((g for g in football(d0, d1, a.offline, hist) + basketball(d0, d1, a.offline) if pd.Timestamp(g["t"]) > pd.Timestamp(now)), key=lambda g: g["t"]); picks = choose(games, {p["id"] for p in jload(f"{OUT}/record.json", []) if p["status"] == "open"}); rec = archive(picks, *results(a.offline, now), fstats.prep(hist))
     if not games and not a.offline: raise SystemExit("No fixtures from any feed; keeping the previous board. " + str(feeds.STATUS))
     ok = {}
     for s in feeds.STATUS:
