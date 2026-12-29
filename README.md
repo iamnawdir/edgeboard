@@ -25,6 +25,18 @@ gh workflow run update.yml
 
 Your address will be `https://<your GitHub name>.github.io/edgeboard/`.
 
+## Send a slip to SportyBet
+
+**Get SportyBet code** on the slip gives you a booking code. Open it on SportyBet, where you are logged in, type your stake and confirm. Edgeboard never sees your login and never places a bet.
+
+Codes for each single pick are made by the scheduled update. Codes for your own combinations need the small relay in `relay/worker.js`, because SportyBet does not accept requests from other websites' pages:
+
+1. Create a free Cloudflare account, then a Worker named `edgeboard-relay`.
+2. Replace its code with `relay/worker.js` and deploy.
+3. Put its address in `site/config.js` and push.
+
+The relay only answers the addresses in its `ALLOW` list.
+
 ## How a price is made
 
 1. Fixtures, kick-off times and DraftKings prices come from ESPN; EuroLeague fixtures from its official feed. Times are compared with SportyBet's.

@@ -102,7 +102,7 @@ def football(d0, d1, offline, hist):
         if not hn or not an: feeds.STATUS.append(dict(name="team match", ok=False, rows=0, note=f"{e['home']} v {e['away']}")); continue
         i, j = cat.index(hn), cat.index(an); lh, la = (float(x[0]) for x in F.predict(r, np.array([i]), np.array([j])))
         div, name, country = feeds.FB[e["lg"]]; gid = "f" + e["id"]; g = dict(id=gid, sport="football", comp=name, country=country, t=e["t"], home=e["home"], away=e["away"], venue=e["venue"])
-        sb = sporty.find(e["lg"], e); g["check"] = check(e, sb); prices = sb["prices"] if sb else {}
+        sb = sporty.find(e["lg"], e); link(g, sb); g["check"] = check(e, sb); prices = sb["prices"] if sb else {}
         ref, src = None, "Own ratings only"
         o = e["odds"]
         if o and o["home"] and o["draw"] and o["away"]:
@@ -222,7 +222,7 @@ def nba(d0, d1, offline):
     for x in live:
         if x["state"] == "post" or x["home"] not in names or x["away"] not in names: continue
         i, j = names.index(x["home"]), names.index(x["away"]); gid = "b" + x["id"]; g = dict(id=gid, sport="basketball", comp="NBA", country="USA", t=x["t"], home=x["home"], away=x["away"], venue=x["venue"])
-        sb = sporty.find("nba", x); prices = sb["prices"] if sb else {}; alt = sched.get(x["id"]); g["check"] = check(x, sb, alt)
+        sb = sporty.find("nba", x); link(g, sb); prices = sb["prices"] if sb else {}; alt = sched.get(x["id"]); g["check"] = check(x, sb, alt)
         m0, t0 = e(i, j); t = pd.Timestamp(x["t"]); b2b = [t - last.get(n, t - pd.Timedelta(days=9)) < pd.Timedelta(hours=34) for n in (x["home"], x["away"])]; m0 += -2. * b2b[0] + 2. * b2b[1]; g["b2b"] = b2b
         mm, tm, src = market_line(x["odds"], prices, sim); g["ref"] = dict(src=src or "Own ratings only", own_margin=R(m0, 1), own_total=R(t0, 1)); g["kind"] = "own" if not src else "sporty" if src.startswith("Sporty") else "market"
         cols = [(a, "a" + a[1:]) for a in ("h1", "h2", "h3", "h4", "ho")]; hv, hq, ho = view(done, x["home"], "h", cols, "home_display_name", "away_display_name"); av, aq, ao = view(done, x["away"], "a", cols, "home_display_name", "away_display_name")
@@ -278,8 +278,8 @@ class Players:
                 for l in lines:
                     po = float(P.over(mu, a, l))
                     for pk, p, c in ((f"Over {l:g}", po, (L > l).sum()), (f"Under {l:g}", 1 - po, (L < l).sum())):
-                        od, th = q_.get(l, {}).get(pk.split()[0], (None, None)); p = blend(p, th, "", "", "pl")
-                        if keep(p, od): res.append(leg(gid, dict(group="Player props", market=f"{r.athlete_display_name} {nm}", pick=pk), p, odds=od, ind="pl", pid=int(r.athlete_id), stat=s, side="h" if int(r.team_id) == int(x["hid"]) else "a", recent=[[int(c), len(L)], None]) | dict(rel=.003, exp=R(mu, 1)))
+                        od, th, sbr = q_.get(l, {}).get(pk.split()[0], (None, None, None)); p = blend(p, th, "", "", "pl")
+                        if keep(p, od): res.append(leg(gid, dict(group="Player props", market=f"{r.athlete_display_name} {nm}", pick=pk), p, odds=od, sb=sbr, ind="pl", pid=int(r.athlete_id), stat=s, side="h" if int(r.team_id) == int(x["hid"]) else "a", recent=[[int(c), len(L)], None]) | dict(rel=.003, exp=R(mu, 1)))
         return res
     def oppf(self, s):
         if not hasattr(self, "_o"): self._o, self.lg = {}, {}
@@ -298,7 +298,7 @@ def euro(d0, d1, offline):
     rt = ratings(hi[k], ai[k], mg[k].clip(-28, 28), tt[k], np.exp(-age[k] / 120), len(names), 6., 8.); e = lambda i, j: (rt["hca"] + rt["r"][i] - rt["r"][j], rt["mu"] + rt["t"][i] + rt["t"][j]); em, et = e(hi[k], ai[k]); sim = bsim(z[VARS].values[k], em, et, 1.0, (9.6, 3.3)); games = []
     for x in d[~d.played & (d.date >= pd.Timestamp(d0)) & (d.date < pd.Timestamp(d1))].to_dict("records"):
         if x["home"] not in names or x["away"] not in names: continue
-        x["t"] = x["date"].strftime("%Y-%m-%dT%H:%MZ"); gid = "e" + x["id"]; g = dict(id=gid, sport="basketball", comp="EuroLeague", country="Europe", t=x["t"], home=x["home"], away=x["away"], venue=None, b2b=[False, False], inj=[[], []]); sb = sporty.find("euro", x); prices = sb["prices"] if sb else {}; g["check"] = check(x, sb)
+        x["t"] = x["date"].strftime("%Y-%m-%dT%H:%MZ"); gid = "e" + x["id"]; g = dict(id=gid, sport="basketball", comp="EuroLeague", country="Europe", t=x["t"], home=x["home"], away=x["away"], venue=None, b2b=[False, False], inj=[[], []]); sb = sporty.find("euro", x); link(g, sb); prices = sb["prices"] if sb else {}; g["check"] = check(x, sb)
         m0, t0 = e(names.index(x["home"]), names.index(x["away"])); mm, tm, src = market_line(None, prices, sim); g["ref"] = dict(src=src or "Own ratings only", own_margin=R(m0, 1), own_total=R(t0, 1)); g["kind"] = "sporty" if src else "own"
         cols = [(a, "a" + a[1:]) for a in ("h1", "h2", "h3", "h4", "ho")]; hv, hq, ho = view(z, x["home"], "h", cols, "home", "away"); av, aq, ao = view(z, x["away"], "a", cols, "home", "away"); g["form"] = [form_row(hq, ho, "hs", "as_", "home", "away"), form_row(aq, ao, "hs", "as_", "home", "away")]
         games.append(price_bball(g, sim, m0 if mm is None else mm, t0 if tm is None else tm, sb, hv, av))
@@ -318,12 +318,19 @@ def check(x, sb, alt=None):
     return dict(n=1 + len(o), ok=all(abs((v - t).total_seconds()) <= 900 for v in o.values()), other={k: v.strftime("%Y-%m-%dT%H:%MZ") for k, v in o.items()})
 
 
+def link(g, sb):
+    if sb: g["sbid"], g["_ids"] = sb["id"], sb["ids"]
+
+
 def finish(g):
+    g.setdefault("sbid", None)
     for l in g["legs"]:
         l["fair"] = R(1 / l["p"], 2)
+        r = l.pop("sb", None) or g.get("_ids", {}).get((l["market"], l["pick"]))
+        if r and l.get("odds"): l["sb"] = r
         if l.get("odds"): l["ev"] = R(l["p"] * l["odds"] - 1, 4)
         else: l.pop("odds", None)
-    g["legs"].sort(key=lambda l: -l["p"]); return g
+    g.pop("_ids", None); g["legs"].sort(key=lambda l: -l["p"]); return g
 
 
 def choose(games):
@@ -351,7 +358,7 @@ def choose(games):
 
 def mk(g, l, tier):
     o = l.get("odds"); k = max(0., (l["p"] * o - 1) / (o - 1)) / 4 if o and tier == "value" else 0.
-    return dict(id=l["id"], game=g["id"], sport=g["sport"], comp=g["comp"], t=g["t"], home=g["home"], away=g["away"], market=l["market"], pick=l["pick"], p=l["p"], fair=l["fair"], odds=o, ev=l.get("ev"), tier=tier, stake=R(min(k, .02), 4), recent=l["recent"], kind=g["kind"], src=g["ref"]["src"], status="open", **{k: l[k] for k in ("win", "push", "pid", "stat", "ind") if k in l}, **({"fd": g["fd"]} if l.get("ind") in fstats.STATS else {}))
+    return dict(id=l["id"], game=g["id"], sport=g["sport"], comp=g["comp"], t=g["t"], home=g["home"], away=g["away"], market=l["market"], pick=l["pick"], p=l["p"], fair=l["fair"], odds=o, ev=l.get("ev"), tier=tier, stake=R(min(k, .02), 4), recent=l["recent"], kind=g["kind"], src=g["ref"]["src"], status="open", **{k: l[k] for k in ("win", "push", "pid", "stat", "ind") if k in l}, **({"fd": g["fd"]} if l.get("ind") in fstats.STATS else {}), **({"sb": l["sb"], "ev_id": g["sbid"]} if l.get("sb") and g.get("sbid") else {}))
 
 
 def settle_stat(p, H):
@@ -367,8 +374,13 @@ def archive(picks, results, boxes, hist=None):
     old = jload(f"{OUT}/record.json", []); by = {p["id"]: p for p in old}; now = dt.datetime.now(UTC)
     for p in picks:
         if pd.Timestamp(p["t"]) <= pd.Timestamp(now): continue
-        if p["id"] in by: by[p["id"]].update(last_p=p["p"], last_odds=p["odds"])
+        if p["id"] in by: by[p["id"]].update(last_p=p["p"], last_odds=p["odds"], **{k: p[k] for k in ("sb", "ev_id") if k in p})
         else: by[p["id"]] = dict(p, made=now.strftime("%Y-%m-%dT%H:%MZ"))
+    if not getattr(archive, "offline", False):
+        want = [by[p["id"]] for p in sorted(picks, key=lambda p: (p["tier"] != "value", p["t"])) if p["id"] in by and by[p["id"]].get("sb") and not by[p["id"]].get("code")]
+        if want: sporty.codes(want)
+    for p in picks:
+        if by.get(p["id"], {}).get("code"): p["code"] = by[p["id"]]["code"]
     for p in by.values():
         if p["status"] != "open": continue
         late = pd.Timestamp(now) - pd.Timestamp(p["t"]) > pd.Timedelta(days=7)
@@ -407,7 +419,7 @@ def main():
         n0 = len(hist); n = feeds.football_data(now.year - (now.month < 7))
         if n is not None and len(n): hist = pd.concat([hist, n[[c for c in hist.columns if c in n]]]).drop_duplicates(["Division", "HomeTeam", "AwayTeam", "date"], keep="last")
         if len(hist) > n0: hist.to_parquet("data/hist_football.parquet", index=False)
-    games = sorted((g for g in football(d0, d1, a.offline, hist) + basketball(d0, d1, a.offline) if pd.Timestamp(g["t"]) > pd.Timestamp(now)), key=lambda g: g["t"]); picks = choose(games); rec = archive(picks, *results(a.offline, now), fstats.prep(hist))
+    archive.offline = a.offline; games = sorted((g for g in football(d0, d1, a.offline, hist) + basketball(d0, d1, a.offline) if pd.Timestamp(g["t"]) > pd.Timestamp(now)), key=lambda g: g["t"]); picks = choose(games); rec = archive(picks, *results(a.offline, now), fstats.prep(hist))
     if not games and not a.offline: raise SystemExit("No fixtures from any feed; keeping the previous board. " + str(feeds.STATUS))
     ok = {}
     for s in feeds.STATUS:

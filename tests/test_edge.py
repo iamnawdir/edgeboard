@@ -71,3 +71,17 @@ def test_browser_prices_match_python():
     js = "const E=require('./site/engine.js');const [r,L]=JSON.parse(require('fs').readFileSync(0));console.log(JSON.stringify(L.map(l=>E.joint({id:'x',sport:'football',ref:r},l,{}).p)))"
     got = json.loads(subprocess.run(["node", "-e", js], input=json.dumps([r, legs]), capture_output=True, text=True, check=True).stdout); assert np.allclose(got, want, atol=.012), (got, want)
     assert want[0] > legs[0][0]["p"] * legs[0][1]["p"] + .02      # home win and over 2.5 help each other
+
+
+def test_every_sportybet_bet_can_be_found_again():
+    for key, sport in (("nba", "basketball"), ("epl", "football")):
+        e = sporty.parse(S[key], sport); raw = {(m["id"], m.get("specifier") or "", o["id"]): float(o["odds"]) for m in S[key]["markets"] for o in m["outcomes"]}
+        for k, r in e["ids"].items(): x = sporty.selection(e["id"], r); assert raw[(x["marketId"], x["specifier"] or "", x["outcomeId"])] == e["prices"][k]
+
+
+def test_relay_only_serves_this_site_and_passes_selections_through():
+    js = """import('./relay/worker.js').then(async({default:w})=>{let sent=0,body;globalThis.fetch=async(u,o)=>{sent++;body=JSON.parse(o.body);return new Response(JSON.stringify({data:{shareCode:'ABC123',outcomes:[{eventId:'sr:match:1',markets:[{id:'18',specifier:'total=2.5',outcomes:[{id:'12',odds:'1.9',isActive:1}]}]}]}}))};
+    const go=(o,b,m='POST')=>w.fetch(new Request('https://r',{method:m,headers:{Origin:o},body:m==='POST'?JSON.stringify(b):undefined})),A='https://iamnawdir.github.io',s={eventId:'sr:match:1',marketId:'18',specifier:'total=2.5',outcomeId:'12'};
+    const r=[(await go('https://evil.example',{selections:[s]})).status,(await go(A,{selections:[]})).status,(await go(A,{selections:[{...s,eventId:'x'}]})).status,sent,(await go(A,null,'OPTIONS')).status];const g=await go(A,{selections:[s]});console.log(JSON.stringify([...r,g.status,await g.json(),body]))})"""
+    r = json.loads(subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True).stdout)
+    assert r[:6] == [403, 400, 400, 0, 204, 200] and r[6]["code"] == "ABC123" and r[7]["selections"][0]["specifier"] == "total=2.5"

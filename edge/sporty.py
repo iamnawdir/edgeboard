@@ -122,14 +122,19 @@ def own(o):
     p, v = float(o.get("probability") or 0), float(o.get("voidProbability") or 0); return p / (1 - v) if 0 < p < 1 and v < .9 else None
 
 
+def ref(m, o):
+    """What SportyBet needs to find this exact outcome again."""
+    return f"{m['id']}~{m.get('specifier') or ''}~{o['id']}"
+
+
 def parse(e, sport):
-    out = dict(id=e["eventId"], t=e["estimateStartTime"], home=e["homeTeamName"], away=e["awayTeamName"], bets=[], prices={}, props={}, fair={}); R = RULES[sport]
+    out = dict(id=e["eventId"], t=e["estimateStartTime"], home=e["homeTeamName"], away=e["awayTeamName"], bets=[], prices={}, props={}, fair={}, ids={}); R = RULES[sport]
     for m in e.get("markets", []):
         if m.get("banned") or m.get("status") not in (0, 2): continue
         q = dict(x.split("=", 1) for x in (m.get("specifier") or "").split("|") if "=" in x); live = [o for o in m["outcomes"] if o.get("isActive") == 1 and float(o.get("odds") or 0) > 1]
         if m["id"] in PROPS and sport == "basketball":
             w = re.match(r"(.+?), (.+?) total ", m.get("desc") or "")
-            if w and float(q["total"]) % 1: out["props"].setdefault((pname(f"{w[2]} {w[1]}"), PROPS[m["id"]]), {})[float(q["total"])] = {o["desc"].split()[0]: (float(o["odds"]), own(o)) for o in live}
+            if w and float(q["total"]) % 1: out["props"].setdefault((pname(f"{w[2]} {w[1]}"), PROPS[m["id"]]), {})[float(q["total"])] = {o["desc"].split()[0]: (float(o["odds"]), own(o), ref(m, o)) for o in live}
             continue
         r = R.get(m["id"]) or R.get(f"{m['id']}@{q.get('quarternr')}")
         if not r: continue
@@ -138,7 +143,7 @@ def parse(e, sport):
             if not z: continue
             k, od = (r[1], z[0]), float(o["odds"])
             if k in out["prices"]: continue
-            out["prices"][k] = od; out["fair"][k] = own(o)
+            out["prices"][k] = od; out["fair"][k] = own(o); out["ids"][k] = ref(m, o)
             if r[0] != "stat": out["bets"].append(dict(group=r[0], market=r[1], pick=z[0], win=z[1], **({"push": z[2]} if z[2] else {})))
     return out
 
@@ -169,3 +174,25 @@ def main_total(prices, market="Over/Under (incl. OT)"):
     """The line where over and under are closest to even."""
     l = [(abs(o - prices[(market, "Under" + p[4:])]), float(p[5:])) for (m, p), o in prices.items() if m == market and p.startswith("Over") and (market, "Under" + p[4:]) in prices]
     return min(l)[1] if l else None
+
+
+def selection(event, r): m, s, o = r.split("~"); return dict(eventId=event, marketId=m, specifier=s or None, outcomeId=o)
+
+
+def book(selections):
+    """A SportyBet booking code: no login, no stake, nothing is bet. None unless every selection comes back unchanged."""
+    j = S.post("https://www.sportybet.com/api/ng/orders/share", json=dict(selections=selections), timeout=20).json(); d = j.get("data") or {}
+    got = {(o["eventId"], m["id"], m.get("specifier") or "", z["id"]) for o in d.get("outcomes", []) for m in o["markets"] for z in m["outcomes"]}
+    return d["shareCode"] if d.get("shareCode") and got == {(s["eventId"], s["marketId"], s["specifier"] or "", s["outcomeId"]) for s in selections} else None
+
+
+@feed("SportyBet booking codes")
+def codes(picks, seconds=90):
+    """One code per new pick. Slow on purpose, and stops at the first refusal; the rest are tried on the next run."""
+    n, end = [], time.time() + seconds
+    for p in picks:
+        if time.time() > end: break
+        c = book([selection(p["ev_id"], p["sb"])])
+        if c: p["code"] = c; n.append(c)
+        time.sleep(1.2)
+    return n
