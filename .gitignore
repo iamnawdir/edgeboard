@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+data/raw/
+data/fb_wf.parquet
+data/fb_eval.parquet
+site/data/board.json
+site/data/lab.json

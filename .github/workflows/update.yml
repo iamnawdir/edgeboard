@@ -1,0 +1,32 @@
+name: Update board
+on:
+  schedule:
+    - cron: "17 5-23/3 * * *"      # every three hours, 05:17 to 23:17 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["edge/**", "site/*.html", "site/*.js", "site/assets/**", ".github/workflows/**"]
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: board, cancel-in-progress: false }
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q
+      - run: python -m edge.run --days 3
+      - name: Save the record and new results
+        run: |
+          git config user.name "edgeboard" && git config user.email "actions@users.noreply.github.com"
+          git add site/data/record.json data/hist_football.parquet
+          git diff --cached --quiet || (git commit -m "Update record" && git pull --rebase && git push)
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4
