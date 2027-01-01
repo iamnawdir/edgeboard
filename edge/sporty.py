@@ -156,7 +156,7 @@ def load(football=(), basketball=("nba", "euro")):
         for wait in (0, 30, 60):
             time.sleep(wait or (2.5 if i else 0)); j = S.post(URL, json=[dict(sportId="sr:sport:1" if sp == "football" else "sr:sport:2", marketId=IDS[sp], tournamentId=[[f"sr:tournament:{tid}"]])], timeout=45).json()
             if "Rate limit" not in str(j.get("message")): break
-        EV[key] = [parse(e, sp) for t in j.get("data") or [] for e in t["events"]]; n += EV[key]
+        EV[key] = [parse(e, sp) for t in j.get("data") or [] for e in t.get("events") or []]; n += EV[key]     # a league with nothing on sale comes back without "events"
     return n
 
 

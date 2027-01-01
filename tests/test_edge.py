@@ -1,6 +1,7 @@
 """python -m pytest -q   (needs node for the browser check)"""
 import json, os, subprocess, sys, numpy as np, pandas as pd, pytest
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); sys.path.insert(0, ".")
+from edge.names import best, sim
 from edge import bball_markets as B, football as F, football_markets as FM, run, sporty
 from edge.bball import VARS, Sim
 from edge.dsl import AND, OR, T, holds, prob, settle
@@ -97,3 +98,17 @@ def test_each_game_offers_three_real_choices():
     finally: sporty.EV = was
     ids = [x["id"] for x in p]; assert len(ids) == 3 and [x["n"] for x in p] == [1, 2, 3] and "prop" in ids and "no price" not in ids
     assert len({"home", "home again", "away"} & set(ids)) == 1 and len({"over", "under"} & set(ids)) == 1
+
+
+def test_teams_that_used_to_be_missed_are_matched():
+    for a, b in (("Stade Rennais", "Rennes"), ("Cercle Brugge KSV", "Cercle Brugge"), ("Amed SFK", "Amedspor"), ("Amed SFK", "Amed Sportif Faaliyetler"), ("Erzurum BB", "Erzurumspor"), ("Erzurum BB", "Erzurumspor FK"), ("AZ Alkmaar", "Alkmaar"), ("Istanbul Basaksehir", "Istanbul BB")): assert sim(a, b) == 1, (a, b)
+    assert best("Cercle Brugge KSV", ["Club Brugge", "Cercle Brugge"]) == "Cercle Brugge" and best("Troyes", ["Rennes", "Troyes"]) == "Troyes"
+
+
+def test_a_league_with_nothing_on_sale_does_not_stop_the_feed(monkeypatch):
+    class J:
+        def __init__(s, d): s.d = d
+        def json(s): return dict(message="0#0", data=s.d)
+    reply = {"sr:tournament:138": [dict(id="sr:tournament:138", name="Euroleague")], "sr:tournament:132": [dict(events=[S["nba"]])]}
+    monkeypatch.setattr(sporty, "EV", {}); monkeypatch.setattr(sporty.time, "sleep", lambda s: None); monkeypatch.setattr(sporty, "S", type("X", (), {"post": staticmethod(lambda u, json, timeout: J(reply[json[0]["tournamentId"][0][0]]))}))
+    got = sporty.load((), ("euro", "nba")); assert len(got) == 1 and sporty.EV["euro"] == [] and len(sporty.EV["nba"]) == 1
